@@ -82,7 +82,7 @@ test("P02: all required declarations and structural mismatches fail", () => {
   rejects(sample.replace("NCHAR=2", "NCHAR=0"), "E_NCHAR");
 });
 
-test("P03: unsupported interpretation options and compound states are rejected explicitly", () => {
+test("P03: unsupported interpretation options, uncertain and quoted states are rejected explicitly", () => {
   for (const option of ["INTERLEAVE", "INTERLEAVE=YES", "INTERLEAVE=TRUE", "INTERLEAVE=1", "TRANSPOSE", "TOKENS", "MATCHCHAR=.", 'EQUATE="A=0"', "RESPECTCASE", "LABELS=NO"]) {
     const error = rejects(sample.replace("DATATYPE=STANDARD", `DATATYPE=STANDARD ${option}`), "E_UNSUPPORTED_FORMAT");
     assert.ok(error.message.includes(option.split("=")[0]!));
@@ -91,7 +91,7 @@ test("P03: unsupported interpretation options and compound states are rejected e
     assert.deepEqual(parseNexus(sample.replace("DATATYPE=STANDARD", `DATATYPE=STANDARD ${option}`)).rows, [["0", "1"], ["1", "0"]]);
   }
   rejects(sample.replace("STANDARD", "DNA"), "E_UNSUPPORTED_FORMAT");
-  for (const state of ["(01)", "{01}", "'01'"]) rejects(sample.replace("'Taxon A' 0 1", `'Taxon A' ${state}`), "E_UNSUPPORTED_FORMAT");
+  for (const state of ["{01}", "'01'"]) rejects(sample.replace("'Taxon A' 0 1", `'Taxon A' ${state}`), "E_UNSUPPORTED_FORMAT");
   for (const command of ["CHARSTATELABELS 1 'x';", "ELIMINATE 1;", "OPTIONS GAPMODE=NEWSTATE;"]) {
     rejects(sample.replace("MATRIX", `${command}\nMATRIX`), "E_UNSUPPORTED_FORMAT");
   }
@@ -99,6 +99,31 @@ test("P03: unsupported interpretation options and compound states are rejected e
   rejects(sample.replace("CHARLABELS", "FORMAT SYMBOLS=\"01\";\nCHARLABELS"), "E_DUPLICATE_COMMAND");
   rejects(sample.replace("NCHAR=2", "NCHAR=2 NCHAR=2"), "E_DUPLICATE_COMMAND");
   rejects(sample.replace("GAP=-", "GAP=- GAP=-"), "E_DUPLICATE_COMMAND");
+});
+
+test("polymorphic cells preserve source content and count as one character", () => {
+  for (const group of ["(01)", "(0 1)", "(1 0)", "(0 [nested [comment]] 1)"]) {
+    const matrix = parseNexus(sample.replace("'Taxon A' 0 1", `'Taxon A' ${group}1`));
+    assert.deepEqual(matrix.rows, [[group, "1"], ["1", "0"]]);
+    assert.equal(matrix.characters.length, 2);
+  }
+  for (const group of ["()", "(0)", "(00)", "(0 0)", "(0 ?)", "(0,1)", "(0(1))", "(01"]) {
+    rejects(sample.replace("'Taxon A' 0 1", `'Taxon A' ${group}1`), "E_POLYMORPHIC_STATE");
+  }
+  rejects(sample.replace("'Taxon A' 0 1", "'Taxon A' (02)1"), "E_MATRIX_STATE");
+  rejects(sample.replace("'Taxon A' 0 1", "'Taxon A' (01)"), "E_MATRIX_LENGTH");
+});
+
+test("2019 Austerops matrix imports all 24 × 63 cells without flattening its 52 polymorphic cells", () => {
+  const original = readFileSync(new URL("../2019-Phylogeny of some Devonian trilobites Austerops.nex", import.meta.url));
+  assert.equal(createHash("sha256").update(original).digest("hex"), "954199c3928cb1860ec45624860d73f1c7a2de05b9c75ffe8e2ccb8245bdeb6a");
+  const matrix = parseNexus(decodeNexus(original, "zh-Hant"), "zh-Hant");
+  assert.equal(matrix.taxa.length, 24);
+  assert.equal(matrix.characters.length, 63);
+  assert.ok(matrix.rows.every(row => row.length === 63));
+  assert.equal(matrix.rows[0]![36], "(0 1)");
+  assert.equal(matrix.rows.flat().filter(state => state.startsWith("(")).length, 52);
+  assert.deepEqual(matrix.diagnostics.map(d => d.code), ["W_IGNORED_BLOCK", "W_IGNORED_BLOCK"]);
 });
 
 test("P04–P05: encoding, symbol validation, incomplete syntax, and source line preservation", () => {

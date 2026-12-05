@@ -17,7 +17,6 @@ const bundled = await build({
   legalComments: "inline",
   define: {
     __APP_STYLES__: JSON.stringify(stylesheet),
-    __LICENSE_TEXT__: JSON.stringify(notices),
   },
 });
 const theme = await build({

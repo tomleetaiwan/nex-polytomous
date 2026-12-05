@@ -100,6 +100,47 @@ test("R04: full dataset fixed branches, preorder steps, targets and all 28 termi
   assert.deepEqual(buildKey(dataset, selection), key);
 });
 
+test("polymorphic exclusion depends only on selected taxa and preserves the original cells", () => {
+  const matrix = synthetic([["(0 1)", "0", "1"], ["1", "1", "?"], ["0", "(01)", "0"]]);
+  const original = matrix.rows.map(row => [...row]);
+  const full = filterMatrix(matrix, [0, 1, 2]);
+  assert.deepEqual(full.characterIds, []);
+  assert.deepEqual(full.removed, [
+    { characterId: 0, taxonIndices: [0] },
+    { characterId: 1, taxonIndices: [2] },
+    { characterId: 2, taxonIndices: [1] },
+  ]);
+  const terminal = buildKey(matrix, full);
+  assert.equal(terminal.stepCount, 0);
+  assert.deepEqual(terminal.unresolvedTaxaGroups, [[0, 1, 2]]);
+  const withoutFirst = filterMatrix(matrix, [1, 2]);
+  assert.deepEqual(withoutFirst.characterIds, [0]);
+  const key = buildKey(matrix, withoutFirst);
+  assert.equal(key.resolvedTaxonCount, 2);
+  invariants(matrix, withoutFirst, key);
+  assert.deepEqual(filterMatrix(matrix, [0, 1]).characterIds, [1]);
+  assert.deepEqual(filterMatrix(matrix, [0, 1, 2]).characterIds, []);
+  assert.deepEqual(matrix.rows, original);
+});
+
+test("2019 Austerops full selection retains 17 scalar columns; clean taxa restore all 63 columns", () => {
+  const matrix = parseNexus(decodeNexus(readFileSync(new URL("../2019-Phylogeny of some Devonian trilobites Austerops.nex", import.meta.url))));
+  const selected = filterMatrix(matrix, matrix.taxa.map((_, index) => index));
+  assert.deepEqual(selected.characterIds.map(id => id + 1), [1, 2, 3, 7, 10, 11, 12, 14, 15, 17, 22, 23, 29, 30, 34, 35, 41]);
+  assert.equal(selected.removed.length, 46);
+  assert.ok(selected.removed.find(entry => entry.characterId === 36)!.taxonIndices.includes(0));
+  const key = buildKey(matrix, selected);
+  assert.equal(key.terminalCount, 24);
+  assert.equal(key.resolvedTaxonCount, 24);
+  assert.deepEqual(key.unresolvedTaxaGroups, []);
+  invariants(matrix, selected, key);
+  const cleanTaxa = ["Austerops salamandar", "Pedinopariops vagabundus"].map(name => matrix.taxa.indexOf(name));
+  const clean = filterMatrix(matrix, cleanTaxa);
+  assert.equal(clean.characterIds.length, 63);
+  invariants(matrix, clean, buildKey(matrix, clean));
+  assert.equal(matrix.rows[0]![36], "(0 1)");
+});
+
 test("R05–R07: complete taxa roots use first tied ID, required feature 7, and a single unnumbered terminal", () => {
   const selection = filterMatrix(dataset, completePair);
   const normal = buildKey(dataset, selection);

@@ -60,11 +60,18 @@ for (const locale of ["zh-TW", "en-US"]) {
           if (/^https?:/i.test(request.url())) network.push(request.url());
         });
         await page.goto(application);
+        const distribution = await readFile(join(root, "dist", "nex-polytomous.html"), "utf8");
+        assert.match(distribution, /Copyright \(c\) 2026 Tom Lee/);
+        assert.match(distribution, /Copyright \(c\) 2026 tomleetaiwan/);
+        assert.match(distribution, /Permission is hereby granted, free of charge/);
+        assert.equal(await page.locator("#app").evaluate(el => el.firstElementChild?.matches("header")), true);
+        assert.equal(await page.locator("footer").count(), 0);
+        assert.equal(await page.locator("#app").evaluate(el => el.lastElementChild?.classList.contains("workspace")), true);
         assert.equal(await page.locator("html").getAttribute("lang"), locale.startsWith("zh") ? "zh-Hant" : "en");
         assert.equal(await page.locator("html").getAttribute("data-theme"), colorScheme);
         const foregrounds = await page.evaluate(() => {
           const background = getComputedStyle(document.body).backgroundColor;
-          return [...document.querySelectorAll(".topline .small, .masthead .small, .subtitle")].map(el => ({
+          return [...document.querySelectorAll(".masthead .small, .subtitle")].map(el => ({
             text: getComputedStyle(el).color, background,
           }));
         });
@@ -293,5 +300,56 @@ END;`;
     console.log(`Platform ${process.platform}/${process.arch}; Node ${process.version}`);
   } finally {
     await browser.close();
+  }
+});
+
+test("2019 polymorphic matrix imports, explains exclusion, exports and restores columns for clean taxa", { timeout: 60_000 }, async () => {
+  const browser = await launch();
+  const temp = await mkdtemp(join(tmpdir(), "nex-polytomous-polymorphic-"));
+  try {
+    for (const locale of ["zh-TW", "en-US"]) {
+      const context = await browser.newContext({ locale, offline: true, acceptDownloads: true });
+      const page = await context.newPage();
+      await page.goto(application);
+      await page.locator("#file").setInputFiles(join(root, "2019-Phylogeny of some Devonian trilobites Austerops.nex"));
+      await page.waitForFunction(() => document.querySelectorAll("#taxon-list input").length === 24);
+      assert.match(await page.locator("#character-count").innerText(), /^17 .*46 /);
+      assert.match(await page.locator("#removed-list").textContent() ?? "", /Calyptaulax callirachis.*\(0 1\)/);
+      assert.match(await page.locator("#removed-list").textContent() ?? "", locale === "zh-TW" ? /多態狀態/ : /multiple states/);
+      assert.notEqual(await page.locator("#message").getAttribute("role"), "alert");
+      for (const format of ["html-table", "table", "indented"]) {
+        await page.locator("#format").selectOption(format);
+        await generate(page);
+        assert.equal(await page.locator("#preview strong em").count(), 24);
+        assert.notEqual(await page.locator("#message").getAttribute("role"), "alert");
+        const event = page.waitForEvent("download");
+        await page.locator("#download").click();
+        const download = await event;
+        assert.equal(await download.failure(), null);
+        const path = join(temp, `${locale}-${format}.${format === "html-table" ? "html" : "md"}`);
+        await download.saveAs(path);
+        const text = await readFile(path, "utf8");
+        assert.match(text, /Calyptaulax callirachis/);
+        assert.match(text, /Paciphacops logani/);
+      }
+      await page.locator("#clear-all").click();
+      await page.locator('input[data-taxon="11"]').check();
+      await page.locator('input[data-taxon="22"]').check();
+      assert.match(await page.locator("#character-count").innerText(), /^63 .*0 /);
+      await page.locator('#character-list button[data-character="36"]').click();
+      await generate(page);
+      assert.equal(await page.locator("#preview strong em").count(), 2);
+      await page.locator("#select-all").click();
+      assert.equal(await page.locator("#priorities li").count(), 0);
+      assert.match(await page.locator("#message").innerText(), locale === "zh-TW" ? /已移除/ : /were removed/);
+      assert.match(await page.locator("#character-count").innerText(), /^17 .*46 /);
+      assert.equal(await page.locator("#download").isDisabled(), true);
+      await generate(page);
+      assert.equal(await page.locator("#preview strong em").count(), 24);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    await rm(temp, { recursive: true, force: true });
   }
 });

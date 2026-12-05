@@ -1,4 +1,5 @@
 import type { KeyResult, KeyRow, NexusMatrix, Selection } from "./types.ts";
+import { isPolymorphicState } from "./nexus.ts";
 
 export function filterMatrix(matrix: NexusMatrix, taxonIndices: readonly number[]): Selection {
   const unique = new Set<number>();
@@ -11,11 +12,11 @@ export function filterMatrix(matrix: NexusMatrix, taxonIndices: readonly number[
   const characterIds: number[] = [], constantIds: number[] = [];
   const removed: { characterId: number; taxonIndices: number[] }[] = [];
   for (const character of matrix.characters) {
-    const missing = selected.filter(index => {
-      const state = matrix.rows[index]![character.id];
-      return state === matrix.missingSymbol || state === matrix.gapSymbol;
+    const excluded = selected.filter(index => {
+      const state = matrix.rows[index]![character.id]!;
+      return state === matrix.missingSymbol || state === matrix.gapSymbol || isPolymorphicState(state);
     });
-    if (missing.length) removed.push({ characterId: character.id, taxonIndices: missing });
+    if (excluded.length) removed.push({ characterId: character.id, taxonIndices: excluded });
     else {
       characterIds.push(character.id);
       if (new Set(selected.map(index => matrix.rows[index]![character.id])).size <= 1) constantIds.push(character.id);

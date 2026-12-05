@@ -64,9 +64,7 @@ input[type="checkbox"] { accent-color: var(--cp-accent); width: 17px; height: 17
 input[type="search"], select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface); color: var(--cp-text); }
 a { color: var(--cp-accent); }
 .shell { max-width: 1800px; margin: auto; padding: 24px 32px 32px; }
-.topline, .toolbar, .section-head, .stats, .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.topline { justify-content: space-between; padding-bottom: 16px; border-bottom: 1px solid var(--cp-border); }
-.brand { letter-spacing: .18em; font-weight: 750; color: var(--cp-accent); }
+.toolbar, .section-head, .stats, .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .masthead { padding: 24px 0 20px; }
 h1 { margin: 0 0 4px; font-size: clamp(24px, 3vw, 36px); letter-spacing: -.025em; line-height: 1.25; }
 h2 { font-size: 17px; margin: 0; } h3 { font-size: 15px; margin: 0; }
@@ -132,10 +130,8 @@ td:last-child { min-width: 170px; width: 24%; }
 details { margin-top: 12px; }
 summary { cursor: pointer; color: var(--cp-text-muted); }
 .diagnostics { max-height: 220px; overflow: auto; font-size: 13px; padding-left: 24px; }
-.licenses { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 Consolas, "Courier New", monospace; }
 html[data-theme="dark"] :is(.muted, .subtitle, .small, summary) { color: var(--cp-text-soft); }
 html[data-theme="dark"] :is(button:not(.primary):not([aria-pressed="true"]):not(:hover), input[type="search"], select) { border-color: var(--cp-text-muted); }
-footer { margin-top: 24px; }
 [hidden] { display: none !important; }
 .export main { padding: 24px; }
 .export table { max-width: 1800px; }

@@ -1,11 +1,10 @@
-import { decodeNexus, NexusError, parseNexus } from "./nexus.ts";
+import { decodeNexus, isPolymorphicState, NexusError, parseNexus } from "./nexus.ts";
 import { buildKeyAsync, filterMatrix } from "./key.ts";
 import { describeRow, outputFilename, renderDocument } from "./render.ts";
 import { detectLocale, messages } from "./i18n.ts";
 import type { KeyResult, KeyRow, NexusMatrix, OutputFormat, Selection, Theme } from "./types.ts";
 
 declare const __APP_STYLES__: string;
-declare const __LICENSE_TEXT__: string;
 
 const locale = detectLocale(navigator.languages, navigator.language);
 const t = messages(locale);
@@ -21,7 +20,6 @@ function element<T extends HTMLElement>(id: string, constructor: { new(): T }): 
 
 const app = element("app", HTMLElement);
 app.innerHTML = `
-<div class="topline collapsible-ui"><span class="brand">NEX · POLYTOMOUS</span><span class="small">${t.offline}</span></div>
 <header class="masthead collapsible-ui"><h1>${t.title}</h1><p class="subtitle">${t.subtitle}</p><p class="small">${t.privacy}</p></header>
 <section id="drop-zone" class="card summary collapsible-ui" aria-label="${t.open}">
   <div class="toolbar" style="padding:0;border:0">
@@ -78,9 +76,7 @@ app.innerHTML = `
       <textarea id="source" readonly aria-label="${t.source}" spellcheck="false" hidden></textarea>
     </div>
   </section>
-</div>
-<footer class="collapsible-ui"><details><summary>${t.about}</summary><p>${t.limitations}</p><p>${t.algorithm}</p><p>${t.attribution}</p><pre id="licenses" class="licenses"></pre></details></footer>`;
-element("licenses", HTMLElement).textContent = __LICENSE_TEXT__;
+</div>`;
 
 const fileInput = element("file", HTMLInputElement);
 const taxonSearch = element("taxon-search", HTMLInputElement);
@@ -257,9 +253,14 @@ function updateSelection(): void {
   element("selection-help", HTMLElement).textContent = selected.size === 0 ? t.noSelection : selection.characterIds.length === 0 ? t.noCharacters : t.priorityHelp;
   const removed = element("removed-list", HTMLUListElement);
   removed.replaceChildren();
+  const current = matrix;
   for (const entry of selection.removed) {
     const item = document.createElement("li");
-    item.textContent = `${entry.characterId + 1}. ${matrix.characters[entry.characterId]?.name}: ${entry.taxonIndices.map(index => matrix?.taxa[index]).join(" / ")}`;
+    const reasons = entry.taxonIndices.map(index => {
+      const state = current.rows[index]![entry.characterId]!;
+      return `${current.taxa[index]} (${isPolymorphicState(state) ? t.polymorphic : t.missing}: ${state})`;
+    });
+    item.textContent = `${entry.characterId + 1}. ${current.characters[entry.characterId]?.name}: ${reasons.join(" / ")}`;
     removed.append(item);
   }
   element("removed-details", HTMLDetailsElement).hidden = selection.removed.length === 0;

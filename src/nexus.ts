@@ -15,6 +15,8 @@ interface Token {
   line: number;
   column: number;
   endLine: number;
+  offset: number;
+  endOffset: number;
 }
 interface Command {
   name: string;
@@ -27,7 +29,7 @@ interface Block {
   commands: Command[];
 }
 
-function fail(locale: Locale, code: string, en: string, zh: string, token?: Token): never {
+function fail(locale: Locale, code: string, en: string, zh: string, token?: Pick<Token, "line" | "column">): never {
   throw new NexusError({
     severity: "error", code, message: locale === "zh-Hant" ? zh : en,
     ...(token ? { line: token.line, column: token.column } : {}),
@@ -52,7 +54,7 @@ function lex(text: string, locale: Locale): Token[] {
   };
   while (i < text.length) {
     if (/\s/u.test(text[i]!)) { advance(); continue; }
-    const start = { line, column };
+    const start = { line, column, offset: i };
     if (text[i] === "[") {
       let depth = 0;
       do {
@@ -60,7 +62,7 @@ function lex(text: string, locale: Locale): Token[] {
         if (char === "[") depth++;
         if (char === "]") depth--;
       } while (i < text.length && depth > 0);
-      if (depth) fail(locale, "E_UNCLOSED_COMMENT", "Unclosed comment.", "註解未閉合。", { ...start, value: "", quoted: false, endLine: line });
+      if (depth) fail(locale, "E_UNCLOSED_COMMENT", "Unclosed comment.", "註解未閉合。", start);
       continue;
     }
     let value = "", quoted = false;
@@ -76,13 +78,13 @@ function lex(text: string, locale: Locale): Token[] {
           else { closed = true; break; }
         } else { value += char; }
       }
-      if (!closed) fail(locale, "E_UNCLOSED_QUOTE", "Unclosed quoted text.", "引號文字未閉合。", { ...start, value, quoted, endLine: line });
+      if (!closed) fail(locale, "E_UNCLOSED_QUOTE", "Unclosed quoted text.", "引號文字未閉合。", start);
     } else if (";,=(){}]".includes(text[i]!)) {
       value = advance();
     } else {
       while (i < text.length && !/[\s[\]'";,=(){}]/u.test(text[i]!)) value += advance();
     }
-    tokens.push({ ...start, value, quoted, endLine: line });
+    tokens.push({ ...start, value, quoted, endLine: line, endOffset: i });
   }
   return tokens;
 }
@@ -143,8 +145,13 @@ function settings(command: Command, locale: Locale, flags: ReadonlySet<string> =
   return result;
 }
 
+export function isPolymorphicState(state: string): boolean {
+  return state.startsWith("(") && state.endsWith(")");
+}
+
 export function parseNexus(text: string, locale: Locale = "en"): NexusMatrix {
-  const blocks = blocksFrom(lex(text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n"), locale), locale);
+  const normalized = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
+  const blocks = blocksFrom(lex(normalized, locale), locale);
   const diagnostics: Diagnostic[] = [];
   const warn = (code: string, en: string, zh: string, token?: Token): void => {
     diagnostics.push({ severity: "warning", code, message: locale === "zh-Hant" ? zh : en,
@@ -249,6 +256,27 @@ export function parseNexus(text: string, locale: Locale = "en"): NexusMatrix {
     const row: string[] = [];
     while (i < matrixCommand.args.length && matrixCommand.args[i]!.line === name.endLine) {
       const token = matrixCommand.args[i++]!;
+      if (keyword(token, "(")) {
+        const members: string[] = [];
+        let closing: Token | undefined;
+        while (i < matrixCommand.args.length && matrixCommand.args[i]!.line === name.endLine) {
+          const member = matrixCommand.args[i++]!;
+          if (keyword(member, ")")) { closing = member; break; }
+          if (member.quoted || !/^[0-9]+$/u.test(member.value)) {
+            fail(locale, "E_POLYMORPHIC_STATE", `Invalid polymorphic state for taxon ${name.value}, character ${row.length + 1}; use declared numeric states in parentheses.`, `物種 ${name.value} 的特徵 ${row.length + 1} 多態狀態無效；括號內只能使用已宣告的數字狀態。`, member);
+          }
+          for (const state of member.value) {
+            if (!symbols.includes(state)) fail(locale, "E_MATRIX_STATE", `Undeclared polymorphic state ${state} for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} 多態狀態 ${state} 未宣告。`, member);
+            members.push(state);
+          }
+        }
+        if (!closing) fail(locale, "E_POLYMORPHIC_STATE", `Unclosed polymorphic state for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} 多態狀態括號未閉合。`, token);
+        if (members.length < 2 || new Set(members).size !== members.length) {
+          fail(locale, "E_POLYMORPHIC_STATE", `Polymorphic states must contain at least two distinct states for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} 多態狀態須包含至少兩個互異狀態。`, token);
+        }
+        row.push(normalized.slice(token.offset, closing.endOffset));
+        continue;
+      }
       if (token.quoted || /[(){}]/u.test(token.value)) fail(locale, "E_UNSUPPORTED_FORMAT", `Unsupported compound or quoted MATRIX state for ${name.value}.`, `物種 ${name.value} 的複合或引號狀態不受支援。`, token);
       for (const state of token.value) {
         if (!symbols.includes(state) && state !== missingSymbol && state !== gapSymbol) fail(locale, "E_MATRIX_STATE", `Invalid state ${state} for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} 有無效狀態 ${state}。`, token);
