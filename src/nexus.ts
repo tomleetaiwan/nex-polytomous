@@ -149,6 +149,10 @@ export function isPolymorphicState(state: string): boolean {
   return state.startsWith("(") && state.endsWith(")");
 }
 
+export function isUncertainState(state: string): boolean {
+  return state.startsWith("{") && state.endsWith("}");
+}
+
 export function parseNexus(text: string, locale: Locale = "en"): NexusMatrix {
   const normalized = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
   const blocks = blocksFrom(lex(normalized, locale), locale);
@@ -256,23 +260,28 @@ export function parseNexus(text: string, locale: Locale = "en"): NexusMatrix {
     const row: string[] = [];
     while (i < matrixCommand.args.length && matrixCommand.args[i]!.line === name.endLine) {
       const token = matrixCommand.args[i++]!;
-      if (keyword(token, "(")) {
+      if (keyword(token, "(") || keyword(token, "{")) {
+        const uncertain = token.value === "{";
+        const closingDelimiter = uncertain ? "}" : ")";
+        const code = uncertain ? "E_UNCERTAIN_STATE" : "E_POLYMORPHIC_STATE";
+        const kind = uncertain ? "uncertain" : "polymorphic";
+        const zhKind = uncertain ? "不確定" : "多態";
         const members: string[] = [];
         let closing: Token | undefined;
         while (i < matrixCommand.args.length && matrixCommand.args[i]!.line === name.endLine) {
           const member = matrixCommand.args[i++]!;
-          if (keyword(member, ")")) { closing = member; break; }
+          if (keyword(member, closingDelimiter)) { closing = member; break; }
           if (member.quoted || !/^[0-9]+$/u.test(member.value)) {
-            fail(locale, "E_POLYMORPHIC_STATE", `Invalid polymorphic state for taxon ${name.value}, character ${row.length + 1}; use declared numeric states in parentheses.`, `物種 ${name.value} 的特徵 ${row.length + 1} 多態狀態無效；括號內只能使用已宣告的數字狀態。`, member);
+            fail(locale, code, `Invalid ${kind} state for taxon ${name.value}, character ${row.length + 1}; use declared numeric states inside ${token.value}${closingDelimiter}.`, `物種 ${name.value} 的特徵 ${row.length + 1} ${zhKind}狀態無效；括號內只能使用已宣告的數字狀態。`, member);
           }
           for (const state of member.value) {
-            if (!symbols.includes(state)) fail(locale, "E_MATRIX_STATE", `Undeclared polymorphic state ${state} for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} 多態狀態 ${state} 未宣告。`, member);
+            if (!symbols.includes(state)) fail(locale, "E_MATRIX_STATE", `Undeclared ${kind} state ${state} for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} ${zhKind}狀態 ${state} 未宣告。`, member);
             members.push(state);
           }
         }
-        if (!closing) fail(locale, "E_POLYMORPHIC_STATE", `Unclosed polymorphic state for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} 多態狀態括號未閉合。`, token);
+        if (!closing) fail(locale, code, `Unclosed ${kind} state for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} ${zhKind}狀態括號未閉合。`, token);
         if (members.length < 2 || new Set(members).size !== members.length) {
-          fail(locale, "E_POLYMORPHIC_STATE", `Polymorphic states must contain at least two distinct states for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} 多態狀態須包含至少兩個互異狀態。`, token);
+          fail(locale, code, `${uncertain ? "Uncertain" : "Polymorphic"} states must contain at least two distinct states for taxon ${name.value}, character ${row.length + 1}.`, `物種 ${name.value} 的特徵 ${row.length + 1} ${zhKind}狀態須包含至少兩個互異狀態。`, token);
         }
         row.push(normalized.slice(token.offset, closing.endOffset));
         continue;

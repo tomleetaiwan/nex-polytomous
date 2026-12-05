@@ -82,7 +82,7 @@ test("P02: all required declarations and structural mismatches fail", () => {
   rejects(sample.replace("NCHAR=2", "NCHAR=0"), "E_NCHAR");
 });
 
-test("P03: unsupported interpretation options, uncertain and quoted states are rejected explicitly", () => {
+test("P03: unsupported interpretation options and quoted states are rejected explicitly", () => {
   for (const option of ["INTERLEAVE", "INTERLEAVE=YES", "INTERLEAVE=TRUE", "INTERLEAVE=1", "TRANSPOSE", "TOKENS", "MATCHCHAR=.", 'EQUATE="A=0"', "RESPECTCASE", "LABELS=NO"]) {
     const error = rejects(sample.replace("DATATYPE=STANDARD", `DATATYPE=STANDARD ${option}`), "E_UNSUPPORTED_FORMAT");
     assert.ok(error.message.includes(option.split("=")[0]!));
@@ -91,7 +91,7 @@ test("P03: unsupported interpretation options, uncertain and quoted states are r
     assert.deepEqual(parseNexus(sample.replace("DATATYPE=STANDARD", `DATATYPE=STANDARD ${option}`)).rows, [["0", "1"], ["1", "0"]]);
   }
   rejects(sample.replace("STANDARD", "DNA"), "E_UNSUPPORTED_FORMAT");
-  for (const state of ["{01}", "'01'"]) rejects(sample.replace("'Taxon A' 0 1", `'Taxon A' ${state}`), "E_UNSUPPORTED_FORMAT");
+  rejects(sample.replace("'Taxon A' 0 1", "'Taxon A' '01'"), "E_UNSUPPORTED_FORMAT");
   for (const command of ["CHARSTATELABELS 1 'x';", "ELIMINATE 1;", "OPTIONS GAPMODE=NEWSTATE;"]) {
     rejects(sample.replace("MATRIX", `${command}\nMATRIX`), "E_UNSUPPORTED_FORMAT");
   }
@@ -101,8 +101,8 @@ test("P03: unsupported interpretation options, uncertain and quoted states are r
   rejects(sample.replace("GAP=-", "GAP=- GAP=-"), "E_DUPLICATE_COMMAND");
 });
 
-test("polymorphic cells preserve source content and count as one character", () => {
-  for (const group of ["(01)", "(0 1)", "(1 0)", "(0 [nested [comment]] 1)"]) {
+test("polymorphic and uncertain cells preserve source content and count as one character", () => {
+  for (const group of ["(01)", "(0 1)", "(1 0)", "(0 [nested [comment]] 1)", "{01}", "{0 1}", "{1 0}", "{0 [nested [comment]] 1}"]) {
     const matrix = parseNexus(sample.replace("'Taxon A' 0 1", `'Taxon A' ${group}1`));
     assert.deepEqual(matrix.rows, [[group, "1"], ["1", "0"]]);
     assert.equal(matrix.characters.length, 2);
@@ -112,6 +112,15 @@ test("polymorphic cells preserve source content and count as one character", () 
   }
   rejects(sample.replace("'Taxon A' 0 1", "'Taxon A' (02)1"), "E_MATRIX_STATE");
   rejects(sample.replace("'Taxon A' 0 1", "'Taxon A' (01)"), "E_MATRIX_LENGTH");
+  for (const group of ["{}", "{0}", "{00}", "{0 0}", "{0 ?}", "{0 -}", "{0,1}", "{0{1}}", "{0(1)}", "{01)", "{'01'}", "{01", "{0\n1}"]) {
+    for (const locale of ["en", "zh-Hant"] as const) {
+      const error = rejects(sample.replace("'Taxon A' 0 1", `'Taxon A' ${group}1`), "E_UNCERTAIN_STATE", locale);
+      assert.ok(error.diagnostic.line);
+      assert.ok(error.diagnostic.column);
+    }
+  }
+  rejects(sample.replace("'Taxon A' 0 1", "'Taxon A' {02}1"), "E_MATRIX_STATE");
+  rejects(sample.replace("'Taxon A' 0 1", "'Taxon A' {01}"), "E_MATRIX_LENGTH");
 });
 
 test("2019 Austerops matrix imports all 24 × 63 cells without flattening its 52 polymorphic cells", () => {

@@ -1,4 +1,4 @@
-import { decodeNexus, isPolymorphicState, NexusError, parseNexus } from "./nexus.ts";
+import { decodeNexus, isPolymorphicState, isUncertainState, NexusError, parseNexus } from "./nexus.ts";
 import { buildKeyAsync, filterMatrix } from "./key.ts";
 import { describeRow, outputFilename, renderDocument } from "./render.ts";
 import { detectLocale, messages } from "./i18n.ts";
@@ -258,7 +258,8 @@ function updateSelection(): void {
     const item = document.createElement("li");
     const reasons = entry.taxonIndices.map(index => {
       const state = current.rows[index]![entry.characterId]!;
-      return `${current.taxa[index]} (${isPolymorphicState(state) ? t.polymorphic : t.missing}: ${state})`;
+      const reason = isPolymorphicState(state) ? t.polymorphic : isUncertainState(state) ? t.uncertain : t.missing;
+      return `${current.taxa[index]} (${reason}: ${state})`;
     });
     item.textContent = `${entry.characterId + 1}. ${current.characters[entry.characterId]?.name}: ${reasons.join(" / ")}`;
     removed.append(item);

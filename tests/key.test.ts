@@ -141,6 +141,30 @@ test("2019 Austerops full selection retains 17 scalar columns; clean taxa restor
   assert.equal(matrix.rows[0]![36], "(0 1)");
 });
 
+test("uncertain cells act like missing values for keys without changing the source", () => {
+  const matrix = synthetic([["{0 1}", "0"], ["1", "{01}"], ["0", "1"], ["1", "0"]]);
+  matrix.missingSymbol = "X";
+  const original = matrix.rows.map(row => [...row]);
+  const full = filterMatrix(matrix, [0, 1, 2, 3]);
+  assert.deepEqual(full.removed, [
+    { characterId: 0, taxonIndices: [0] },
+    { characterId: 1, taxonIndices: [1] },
+  ]);
+  const missing = { ...matrix, rows: matrix.rows.map(row => row.map(state => state.startsWith("{") ? "X" : state)) };
+  assert.deepEqual(full, filterMatrix(missing, [0, 1, 2, 3]));
+  assert.deepEqual(buildKey(matrix, full), buildKey(missing, full));
+  assert.deepEqual(buildKey(matrix, full).unresolvedTaxaGroups, [[0, 1, 2, 3]]);
+  assert.deepEqual(filterMatrix(matrix, [0, 2, 3]).characterIds, [1]);
+  const clean = filterMatrix(matrix, [2, 3]);
+  assert.deepEqual(clean.characterIds, [0, 1]);
+  const key = buildKey(matrix, clean);
+  assert.equal(key.resolvedTaxonCount, 2);
+  invariants(matrix, clean, key);
+  assert.throws(() => buildKey(matrix, full, [0]), /Required character is unavailable/);
+  assert.deepEqual(filterMatrix(matrix, [0, 1, 2, 3]), full);
+  assert.deepEqual(matrix.rows, original);
+});
+
 test("R05–R07: complete taxa roots use first tied ID, required feature 7, and a single unnumbered terminal", () => {
   const selection = filterMatrix(dataset, completePair);
   const normal = buildKey(dataset, selection);

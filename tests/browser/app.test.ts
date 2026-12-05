@@ -303,6 +303,55 @@ END;`;
   }
 });
 
+test("uncertain states preserve raw cells, explain exclusion and restore columns", { timeout: 60_000 }, async () => {
+  const browser = await launch();
+  try {
+    for (const locale of ["zh-TW", "en-US"]) {
+      const context = await browser.newContext({ locale, offline: true });
+      const page = await context.newPage();
+      await page.goto(application);
+      await page.locator("#file").setInputFiles({
+        name: "uncertain.nex",
+        mimeType: "text/plain",
+        buffer: Buffer.from(`#NEXUS
+BEGIN DATA;
+DIMENSIONS NTAX=3 NCHAR=2;
+FORMAT DATATYPE=STANDARD SYMBOLS="01";
+TAXLABELS A B C;
+CHARLABELS First Second;
+STATELABELS 1 zero one, 2 absent present;
+MATRIX
+A {01}{0 1}
+B 00
+C 11
+;
+END;`),
+      });
+      await page.waitForFunction(() => document.querySelectorAll("#taxon-list input").length === 3);
+      assert.match(await page.locator("#character-count").innerText(), /^0 .*2 /);
+      await page.locator("#removed-details summary").click();
+      const reasons = await page.locator("#removed-list").innerText();
+      assert.match(reasons, locale === "zh-TW" ? /不確定狀態/ : /uncertain states/);
+      assert.ok(reasons.includes("{01}") && reasons.includes("{0 1}"));
+      await generate(page);
+      assert.equal(await page.locator("#preview strong em").count(), 3);
+      await page.locator('input[data-taxon="0"]').uncheck();
+      assert.match(await page.locator("#character-count").innerText(), /^2 .*0 /);
+      await page.locator('#character-list button[data-character="0"]').click();
+      await generate(page);
+      assert.equal(await page.locator("#preview strong em").count(), 2);
+      await page.locator('input[data-taxon="0"]').check();
+      assert.equal(await page.locator("#priorities li").count(), 0);
+      assert.match(await page.locator("#character-count").innerText(), /^0 .*2 /);
+      assert.equal(await page.locator("#download").isDisabled(), true);
+      assert.ok((await page.locator("#removed-list").textContent() ?? "").includes("{0 1}"));
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("2019 polymorphic matrix imports, explains exclusion, exports and restores columns for clean taxa", { timeout: 60_000 }, async () => {
   const browser = await launch();
   const temp = await mkdtemp(join(tmpdir(), "nex-polytomous-polymorphic-"));
